@@ -1,0 +1,27 @@
+#!/bin/bash
+
+# Bound the memory held by the tmpfs mounts of the host. The host has no
+# swap, so nothing can reclaim a tmpfs page: a full /tmp or /dev/shm pushes
+# reclaim onto the page cache, then into the OOM killer.
+#
+# FAIBASE/10-misc mounts /tmp as a tmpfs of half the RAM when the disk
+# configuration does not mount it, and systemd mounts /dev/shm with half
+# the RAM too. Cap them at 1G and 2G. A /tmp mounted from a disk is left
+# alone, and so is the guest image (SEAPATH_VM), which keeps its own sizes.
+
+error=0; trap 'error=$(($?>$error?$?:$error))' ERR # save maximum error code
+
+ifclass SEAPATH_VM && exit 0
+
+fstab=$target/etc/fstab
+
+if grep -Eq '^\S+\s+/tmp\s+tmpfs\s' "$fstab"; then
+    sed -i -E '\|^\S+\s+/tmp\s+tmpfs\s|d' "$fstab"
+    ainsl /etc/fstab "tmpfs /tmp tmpfs nodev,nosuid,size=1G,mode=1777 0 0"
+fi
+
+if ! grep -Eq '^\S+\s+/dev/shm\s' "$fstab"; then
+    ainsl /etc/fstab "tmpfs /dev/shm tmpfs nodev,nosuid,size=2G 0 0"
+fi
+
+exit $error
