@@ -4,6 +4,10 @@
 #
 # Ceph disks are not managed here: they are declared per node in the Ansible
 # inventory (ceph_osd_disks) and handed over to cephadm as whole devices.
+#
+# There is no swap: on a real-time host it lets the processes that do not
+# lock their memory be paged out. scripts/SEAPATH_COMMON/70-tmpfs bounds the
+# tmpfs mounts, which nothing can reclaim without swap.
 
 # <type> <mountpoint> <size>   <fs type> <mount options> <misc options>
 
@@ -17,4 +21,3 @@ disk_config lvm
 vg vg1  disk1.2
 vg1-root    /          15G      ext4    noatime,rw lvcreateopts="--zero n"
 vg1-varlog  /var/log    5G      ext4    noatime,rw lvcreateopts="--zero n"
-vg1-swap    swap      500M      swap    sw         lvcreateopts="--zero n"
