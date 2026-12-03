@@ -6,6 +6,12 @@ on:
     types: [opened, reopened, synchronize]
     branches: [main]
 
+# A new push to a PR makes the run on the previous commits useless: cancel
+# it. Other runs get a group of their own so that they are never cancelled.
+concurrency:
+  group: shellcheck-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   checks: write
 
