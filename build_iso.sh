@@ -8,6 +8,23 @@ CONTAINER_ENGINE=(sudo podman)
 COMPOSE_FILE="$(realpath "$wd"/podman-compose.yml)"
 echo "We are going to use" "${CONTAINER_ENGINE[*]}" and "${COMPOSECMD[*]}"
 
+debian_snapshot=${DEBIAN_SNAPSHOT:-}
+build_args=()
+if [ -n "$debian_snapshot" ]; then
+  if [[ ! "$debian_snapshot" =~ ^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$ ]] ||
+     [[ $(date -u -d "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}" +%Y%m%dT%H%M%SZ 2>/dev/null) != "$debian_snapshot" ]] ||
+     [[ "$debian_snapshot" < 20250811T000000Z || "$debian_snapshot" > $(date -u +%Y%m%dT%H%M%SZ) ]]; then
+    echo 'Error: DEBIAN_SNAPSHOT must be a UTC timestamp (YYYYMMDDTHHMMSSZ) from 20250811T000000Z through now.' >&2
+    exit 1
+  fi
+
+  # The Debian trixie-20250811 multi-arch image was made from the first supported snapshot.
+  # A moving base image could already contain packages newer than the snapshot.
+  build_args=(--build-arg "DEBIAN_SNAPSHOT=$debian_snapshot"
+              --build-arg 'DEBIAN_BASE_IMAGE=docker.io/library/debian@sha256:6d87375016340817ac2391e670971725a9981cfc24e221c47734681ed0f6c0f5')
+  echo "Using Debian package snapshot: $debian_snapshot"
+fi
+
 rm -f $output_dir/seapath.iso
 # removing the volume in case it exists from a precedent build operation
 "${CONTAINER_ENGINE[@]}" rm -f fai-setup 2>/dev/null
@@ -15,7 +32,7 @@ rm -f $output_dir/seapath.iso
 
 set -e
 
-"${CONTAINER_ENGINE[@]}" build "$wd" --tag fai
+"${CONTAINER_ENGINE[@]}" build "${build_args[@]}" --tag fai "$wd"
 
 if [ ! -f "$wd"/etc_fai/grub.cfg ]; then
   cp "$wd"/etc_fai/grub_base.cfg "$wd"/etc_fai/grub.cfg
@@ -216,6 +233,23 @@ if [ "$CUSTOM_MODE" == true ]; then
 
 fi
 
+# Keep the snapshot configuration separate from the checkout. All FAI stages
+# must use it, including fai-mirror's pass over the debootstrap packages.
+if [ -n "$debian_snapshot" ]; then
+  fai_config_dir=$(mktemp -d)
+  trap 'rm -rf -- "$fai_config_dir"' EXIT
+  cp -a "$wd/etc_fai/." "$fai_config_dir/"
+  debian_archive="https://snapshot.debian.org/archive/debian/$debian_snapshot/"
+  security_archive="https://snapshot.debian.org/archive/debian-security/$debian_snapshot/"
+  sed -i "s|http://ftp.fr.debian.org/debian|$debian_archive|" \
+    "$fai_config_dir/nfsroot.conf" "$fai_config_dir/apt/sources.list"
+  sed -i -e "s|^URIs: .*|URIs: $security_archive|" \
+    -e '$a Check-Valid-Until: no' "$fai_config_dir/apt/sources.list.d/debian-security.sources"
+  mkdir -p "$fai_config_dir/apt/apt.conf.d"
+  echo 'APT::Update::Error-Mode "any";' > "$fai_config_dir/apt/apt.conf.d/99seapath-snapshot"
+  COMPOSECMD=(sudo env "SEAPATH_FAI_CONFIG_DIR=$fai_config_dir" podman-compose)
+fi
+
 # ARM64 or AMD64
 arch=$(uname -m)
 if [ "$arch" == "aarch64" ]; then
@@ -227,7 +261,8 @@ fi
 # Creating the NFSROOT
 # Removing *.profile since we don't use them
 # Removing 50-host-classes to prevent DEMO and FAIBASE to be added to the list of classes
-# Adding the Bookworm basefiles to that we deploy a Debian v12 distro
+# Use the downloaded basefile for regular builds. Snapshot builds use FAI's
+# base archive from the snapshot bootstrap, so it matches the offline mirror.
 # Patches /sbin/install_packages (bug in the process of being corrected upstream)
 "${COMPOSECMD[@]}" -f "${COMPOSE_FILE}" run --rm fai-setup bash -c "\
     echo \"fai-setup -v -e -f \" && \
@@ -239,8 +274,9 @@ fi
     echo \"SED\" && \
     sed -i -e \"s|-f \\\"\\\$FAI_ROOT/usr/sbin/apt-cache|-f \\\"\\\$FAI_ROOT/usr/bin/apt-cache|\" /ext/nfsroot/sbin/install_packages && \
     sed -i -e \"s/ --allow-change-held-packages//\" /ext/nfsroot/sbin/install_packages && \
-    echo \"wget -O /ext/srv/fai/config/basefiles/${bfile} https://fai-project.org/download/basefiles/${bfile}\" && \
-    wget -O /ext/srv/fai/config/basefiles/${bfile} https://fai-project.org/download/basefiles/${bfile}"
+    if [ -z '$debian_snapshot' ]; then \
+        wget -O /ext/srv/fai/config/basefiles/${bfile} https://fai-project.org/download/basefiles/${bfile}; \
+    fi"
 
 # Starting the container to add stuff in it
 "${COMPOSECMD[@]}" -f "${COMPOSE_FILE}" up --no-start fai-setup
