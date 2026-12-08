@@ -111,6 +111,18 @@ more info: https://fai-project.org/fai-guide
 
 #### Customization the self installer ISO (build_iso.sh)
 
+**Debian package snapshot:**
+
+To build against a fixed set of Debian packages, set `DEBIAN_SNAPSHOT` to a UTC timestamp from [Debian Snapshot](https://snapshot.debian.org/) and record it alongside the build:
+
+```sh
+DEBIAN_SNAPSHOT=20261201T000000Z ./build_iso.sh
+```
+
+The same timestamp is used for the Debian sources of the build container, the FAI bootstrap and the offline package mirror. FAI uses the base system generated during that bootstrap instead of downloading a separate base archive. The regular build still uses the live mirrors when `DEBIAN_SNAPSHOT` is unset.
+
+Choose a timestamp at or after `20250811T000000Z`, the date of the pinned Debian build container base. Choose a newer timestamp to pick up Debian security updates. FAI's own package repository, Ceph downloads, container images and any extra repositories or basefiles supplied through customization are outside this pin. Pinning Debian packages alone does not guarantee a byte-for-byte identical ISO.
+
 **Classes and Flags Customization:**
 
 The `build_iso.sh` script supports customization of packages and grub menu items in two ways:

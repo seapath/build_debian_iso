@@ -5,7 +5,7 @@ services:
       context: .
     volumes:
       - ext:/ext:dev,suid,Z
-      - ./etc_fai:/etc/fai:ro,Z
+      - ${SEAPATH_FAI_CONFIG_DIR:-./etc_fai}:/etc/fai:ro,Z
       - /tmp/fai:/var/log/fai:Z
     privileged: true
     container_name: fai-setup
@@ -15,7 +15,7 @@ services:
       context: .
     volumes:
       - ext:/ext
-      - ./etc_fai:/etc/fai:ro,Z
+      - ${SEAPATH_FAI_CONFIG_DIR:-./etc_fai}:/etc/fai:ro,Z
       - /dev:/dev
       - /var/tmp/fai-build:/tmp:Z
       - /tmp/fai:/var/log/fai:Z
